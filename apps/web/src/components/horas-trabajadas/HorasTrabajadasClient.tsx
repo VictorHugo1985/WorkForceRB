@@ -17,6 +17,7 @@ import {
   formatHoras,
   MESES_CORTOS,
   PERIODO_LABEL,
+  PERIODOS,
   type Celda,
   type FilaColaborador,
   type Periodo,
@@ -208,7 +209,7 @@ export function HorasTrabajadasClient({ initial }: { initial: ReporteHorasRespon
             }
           }}
         >
-          {(['trimestre', 'semestre', 'anio'] as Periodo[]).map((p) => (
+          {PERIODOS.map((p) => (
             <ToggleButton key={p} value={p}>{PERIODO_LABEL[p]}</ToggleButton>
           ))}
         </ToggleButtonGroup>
@@ -281,7 +282,7 @@ export function HorasTrabajadasClient({ initial }: { initial: ReporteHorasRespon
 
       <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1.5 }}>
         Horas calculadas solo con las marcaciones del reloj biométrico. El promedio considera a los colaboradores activos
-        con al menos una marcación en el período. Las columnas claras son períodos en curso (parciales).
+        con al menos una marcación en el período. Las columnas claras son períodos incompletos (en curso o recortados por el rango).
         {colaborador
           ? ' Haga clic en una columna para ver el detalle diario.'
           : esTop

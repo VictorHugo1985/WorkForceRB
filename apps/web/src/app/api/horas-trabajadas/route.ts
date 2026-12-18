@@ -4,7 +4,7 @@ import { pool, checkRoles } from '@/lib/auth-server';
 import { generarReporte, ROLES_HORAS } from '@/lib/horas-trabajadas';
 
 const QuerySchema = z.object({
-  periodo: z.enum(['trimestre', 'semestre', 'anio'], { message: 'Período inválido.' }).default('trimestre'),
+  periodo: z.enum(['semana', 'mes', 'trimestre', 'semestre', 'anio'], { message: 'Período inválido.' }).default('trimestre'),
 });
 
 export async function GET(req: NextRequest) {

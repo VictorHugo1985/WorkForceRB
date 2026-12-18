@@ -1,7 +1,9 @@
 // Tipos compartidos (cliente y servidor) del Reporte de Horas Trabajadas (feature 025).
 // Las horas se calculan exclusivamente a partir de marcaciones biométricas.
 
-export type Periodo = 'trimestre' | 'semestre' | 'anio';
+export type Periodo = 'semana' | 'mes' | 'trimestre' | 'semestre' | 'anio';
+
+export const PERIODOS: Periodo[] = ['semana', 'mes', 'trimestre', 'semestre', 'anio'];
 export type Agrupacion = 'mes' | 'semana';
 
 export interface Tramo {
@@ -68,6 +70,8 @@ export interface DetalleHorasResponse {
 }
 
 export const PERIODO_LABEL: Record<Periodo, string> = {
+  semana: 'Última semana',
+  mes: 'Último mes',
   trimestre: 'Último trimestre',
   semestre: 'Último semestre',
   anio: 'Último año',
