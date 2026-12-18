@@ -8,8 +8,6 @@ import Chip from '@mui/material/Chip';
 import LinearProgress from '@mui/material/LinearProgress';
 import Paper from '@mui/material/Paper';
 import TextField from '@mui/material/TextField';
-import ToggleButton from '@mui/material/ToggleButton';
-import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Typography from '@mui/material/Typography';
 import { useSnackbar } from '@/lib/SnackbarContext';
 import {
@@ -159,12 +157,12 @@ export function HorasTrabajadasClient({ initial }: { initial: ReporteHorasRespon
 
   return (
     <Box>
-      {/* Controles: vistas (chips) + colaborador + período, en una fila */}
-      <Box sx={{ display: 'flex', gap: 2, flexWrap: 'wrap', alignItems: 'center', mb: 2 }}>
+      {/* Fila 1: vistas (chips) + colaborador */}
+      <Box sx={{ display: 'flex', gap: 2, flexWrap: 'wrap', alignItems: 'center', mb: 1.5 }}>
         <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
           {([
-            ['promedio', 'Promedio de horas trabajadas'],
-            ['top', 'Top trabajadores por hora'],
+            ['promedio', 'Promedio horas'],
+            ['top', 'Trabajadores top'],
           ] as [Vista, string][]).map(([v, label]) => {
             const activa = esPromedio && vista === v;
             return (
@@ -205,24 +203,28 @@ export function HorasTrabajadasClient({ initial }: { initial: ReporteHorasRespon
           }}
           renderInput={(params) => <TextField {...params} label="Colaborador" placeholder="Buscar colaborador" />}
         />
-        <ToggleButtonGroup
-          exclusive
-          size="small"
-          color="primary"
-          value={periodo}
-          disabled={loading}
-          onChange={(_, v: Periodo | null) => {
-            if (v && v !== periodo) {
-              setPeriodo(v);
-              cargar(v);
-            }
-          }}
-        >
-          {PERIODOS.map((p) => (
-            <ToggleButton key={p} value={p}>{PERIODO_LABEL[p]}</ToggleButton>
-          ))}
-        </ToggleButtonGroup>
-        <Typography variant="body2" color="text.secondary">
+      </Box>
+
+      {/* Fila 2: período */}
+      <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', alignItems: 'center', mb: 2 }}>
+        {PERIODOS.map((p) => (
+          <Chip
+            key={p}
+            label={PERIODO_LABEL[p]}
+            size="small"
+            disabled={loading && p !== periodo}
+            onClick={() => {
+              if (p !== periodo) {
+                setPeriodo(p);
+                cargar(p);
+              }
+            }}
+            color={p === periodo ? 'secondary' : 'default'}
+            variant={p === periodo ? 'filled' : 'outlined'}
+            sx={{ cursor: 'pointer' }}
+          />
+        ))}
+        <Typography variant="body2" color="text.secondary" sx={{ ml: 1 }}>
           Del {formatFecha(data.desde)} al {formatFecha(data.hasta)}
         </Typography>
       </Box>
@@ -357,7 +359,7 @@ function TopTrabajadores({
   return (
     <Paper variant="outlined" sx={{ p: 2 }}>
       <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
-        Top trabajadores por hora
+        Trabajadores top
       </Typography>
       <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1.5 }}>
         Los {Math.min(TOP_N, totalBase)} colaboradores con más horas por semana en el período, de {totalBase} con marcaciones
