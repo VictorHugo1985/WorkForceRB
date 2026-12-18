@@ -46,6 +46,15 @@ function promedioSerie(base: FilaColaborador[], key: 'mes' | 'semana', n: number
   return Array.from({ length: n }, (_, i) => base.reduce((s, c) => s + c[key][i].horas, 0) / base.length);
 }
 
+/** Semanas (días / 7) del rango que tienen datos: desde la primera marcación registrada hasta `hasta`. */
+function semanasConDatos(desde: string, hasta: string, primera: string | null): number {
+  if (!primera) return 0;
+  const ini = primera > desde ? primera : desde;
+  if (ini > hasta) return 0;
+  const dias = (Date.parse(`${hasta}T00:00:00Z`) - Date.parse(`${ini}T00:00:00Z`)) / 86_400_000 + 1;
+  return dias / 7;
+}
+
 /** Promedio de horas por tramo, solo con tramos completos y con datos. */
 function promedioPorTramo(tramos: Tramo[], horas: number[]): number | null {
   const vals = horas.filter((_, i) => !tramos[i].sin_datos && !tramos[i].parcial);
@@ -124,7 +133,10 @@ export function HorasTrabajadasClient({ initial }: { initial: ReporteHorasRespon
     : base.length
       ? base.reduce((s, c) => s + c.total_horas, 0) / base.length
       : 0;
-  const promSemanal = promedioPorTramo(data.tramos_semana, serieSemana.map((c) => c.horas));
+  // Horas por semana: total del período normalizado a 7 días, sobre los días con datos del rango.
+  const semanasPeriodo = semanasConDatos(data.desde, data.hasta, data.primera_marcacion);
+  const porSemana = (total: number) => (semanasPeriodo > 0 ? total / semanasPeriodo : null);
+  const horasSemana = porSemana(totalPeriodo);
   const promMensual = promedioPorTramo(data.tramos_mes, serieMes.map((c) => c.horas));
 
   const serieLabel = colaborador ? `${colaborador.apellido}, ${colaborador.nombre}` : 'Promedio por colaborador';
@@ -135,11 +147,8 @@ export function HorasTrabajadasClient({ initial }: { initial: ReporteHorasRespon
       [...base]
         .sort((a, b) => b.total_horas - a.total_horas)
         .slice(0, TOP_N)
-        .map((c) => ({
-          c,
-          semanal: promedioPorTramo(data.tramos_semana, c.semana.map((x) => x.horas)),
-        })),
-    [base, data.tramos_semana],
+        .map((c) => ({ c, semanal: semanasPeriodo > 0 ? c.total_horas / semanasPeriodo : null })),
+    [base, semanasPeriodo],
   );
 
   const etiquetaMes = (t: Tramo) => {
@@ -223,10 +232,15 @@ export function HorasTrabajadasClient({ initial }: { initial: ReporteHorasRespon
       {/* Indicadores */}
       <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr 1fr', md: 'repeat(4, 1fr)' }, gap: 2, mb: 2 }}>
         <Indicador
-          label={esPromedio ? 'Horas del período (promedio)' : 'Horas del período'}
+          destacado
+          label={esPromedio ? 'Horas por semana (promedio)' : 'Horas por semana'}
+          valor={horasSemana === null ? '—' : `${formatHoras(horasSemana)} h`}
+          nota={`${formatHoras(semanasPeriodo)} semanas con datos`}
+        />
+        <Indicador
+          label={esPromedio ? 'Total del período (promedio)' : 'Total del período'}
           valor={`${formatHoras(totalPeriodo)} h`}
         />
-        <Indicador label="Promedio semanal" valor={promSemanal === null ? '—' : `${formatHoras(promSemanal)} h`} nota="semanas completas" />
         <Indicador label="Promedio mensual" valor={promMensual === null ? '—' : `${formatHoras(promMensual)} h`} nota="meses completos" />
         {esPromedio ? (
           <Indicador label="Colaboradores considerados" valor={String(base.length)} nota="activos con marcaciones" />
@@ -300,9 +314,21 @@ export function HorasTrabajadasClient({ initial }: { initial: ReporteHorasRespon
   );
 }
 
-function Indicador({ label, valor, nota, alerta }: { label: string; valor: string; nota?: string; alerta?: boolean }) {
+function Indicador({
+  label,
+  valor,
+  nota,
+  alerta,
+  destacado,
+}: {
+  label: string;
+  valor: string;
+  nota?: string;
+  alerta?: boolean;
+  destacado?: boolean;
+}) {
   return (
-    <Paper variant="outlined" sx={{ p: 1.5 }}>
+    <Paper variant="outlined" sx={{ p: 1.5, ...(destacado && { borderColor: 'primary.main', borderWidth: 2 }) }}>
       <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>{label}</Typography>
       <Typography variant="h5" sx={{ fontWeight: 600 }}>
         {alerta && <Box component="span" sx={{ color: 'warning.main', mr: 0.5 }} aria-label="Advertencia">⚠</Box>}
@@ -327,14 +353,14 @@ function TopTrabajadores({
   totalBase: number;
   onSelect: (id: string) => void;
 }) {
-  const max = ranking[0]?.c.total_horas ?? 0;
+  const max = ranking[0]?.c.total_horas ?? 0; // el orden por total equivale al orden por horas/semana
   return (
     <Paper variant="outlined" sx={{ p: 2 }}>
       <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
         Top trabajadores por hora
       </Typography>
       <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1.5 }}>
-        Los {Math.min(TOP_N, totalBase)} colaboradores con más horas trabajadas en el período, de {totalBase} con marcaciones
+        Los {Math.min(TOP_N, totalBase)} colaboradores con más horas por semana en el período, de {totalBase} con marcaciones
       </Typography>
       {ranking.length === 0 ? (
         <Typography variant="body2" color="text.secondary">Sin marcaciones en el período.</Typography>
@@ -354,7 +380,7 @@ function TopTrabajadores({
               }}
               sx={{
                 display: 'grid',
-                gridTemplateColumns: { xs: '24px 1fr 72px', sm: '28px minmax(160px, 260px) 1fr 80px 110px' },
+                gridTemplateColumns: { xs: '24px 1fr 90px', sm: '28px minmax(160px, 260px) 1fr 100px 110px' },
                 alignItems: 'center',
                 gap: 1.5,
                 px: 1,
@@ -386,14 +412,14 @@ function TopTrabajadores({
                 />
               </Box>
               <Typography variant="body2" sx={{ fontWeight: 600, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
-                {formatHoras(c.total_horas)} h
+                {semanal === null ? '—' : `${formatHoras(semanal)} h/sem`}
               </Typography>
               <Typography
                 variant="caption"
                 color="text.secondary"
                 sx={{ display: { xs: 'none', sm: 'block' }, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}
               >
-                {semanal === null ? '—' : `${formatHoras(semanal)} h/semana`}
+                {formatHoras(c.total_horas)} h en total
               </Typography>
             </Box>
           ))}
