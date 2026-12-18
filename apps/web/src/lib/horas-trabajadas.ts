@@ -72,11 +72,16 @@ function ddmm(d: string): string {
 
 // ── Período y tramos ─────────────────────────────────────────────────────────
 
-const MESES_ATRAS: Record<Periodo, number> = { trimestre: 2, semestre: 5, anio: 11 };
+/** Períodos cortos: ventana móvil de N días que termina hoy. */
+const DIAS_ATRAS: Partial<Record<Periodo, number>> = { semana: 6, mes: 29 };
+/** Períodos largos: mes en curso más N meses calendario anteriores. */
+const MESES_ATRAS: Partial<Record<Periodo, number>> = { trimestre: 2, semestre: 5, anio: 11 };
 
 export function calcularPeriodo(periodo: Periodo, hoy: string): { desde: string; hasta: string } {
+  const dias = DIAS_ATRAS[periodo];
+  if (dias !== undefined) return { desde: addDays(hoy, -dias), hasta: hoy };
   const h = parse(hoy);
-  const inicio = new Date(Date.UTC(h.getUTCFullYear(), h.getUTCMonth() - MESES_ATRAS[periodo], 1));
+  const inicio = new Date(Date.UTC(h.getUTCFullYear(), h.getUTCMonth() - (MESES_ATRAS[periodo] ?? 2), 1));
   return { desde: fmt(inicio), hasta: hoy };
 }
 
@@ -101,7 +106,8 @@ export function construirTramos(
         desde: cursor,
         hasta: fin,
         etiqueta: `${MESES_CORTOS[m0]} ${y}`,
-        parcial: finNatural > hasta,
+        // Recortado al inicio (ventanas móviles) o mes en curso.
+        parcial: finNatural > hasta || cursor.slice(8, 10) !== '01',
         sin_datos: sinDatos(fin),
       });
       cursor = addDays(finNatural, 1);
@@ -120,7 +126,7 @@ export function construirTramos(
       desde: ini,
       hasta: fin,
       etiqueta: `${ddmm(ini)} – ${ddmm(fin)}`,
-      parcial: domingo > hasta,
+      parcial: domingo > hasta || lunes < desde,
       sin_datos: sinDatos(fin),
     });
     lunes = addDays(lunes, 7);
