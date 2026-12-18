@@ -4,6 +4,7 @@ import { useCallback, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Autocomplete from '@mui/material/Autocomplete';
 import Box from '@mui/material/Box';
+import Chip from '@mui/material/Chip';
 import LinearProgress from '@mui/material/LinearProgress';
 import Paper from '@mui/material/Paper';
 import TextField from '@mui/material/TextField';
@@ -25,7 +26,8 @@ import {
 import { HorasBarChart } from './HorasBarChart';
 import { DetalleHorasDialog } from './DetalleHorasDialog';
 
-const PROMEDIO_ID = '__promedio__';
+type Vista = 'promedio' | 'top';
+const TOP_N = 10;
 
 interface Opcion {
   id: string;
@@ -56,7 +58,8 @@ export function HorasTrabajadasClient({ initial }: { initial: ReporteHorasRespon
   const [data, setData] = useState(initial);
   const [periodo, setPeriodo] = useState<Periodo>(initial.periodo);
   const [loading, setLoading] = useState(false);
-  const [seleccion, setSeleccion] = useState<string>(PROMEDIO_ID);
+  const [vista, setVista] = useState<Vista>('promedio');
+  const [seleccion, setSeleccion] = useState<string | null>(null);
   const [detalle, setDetalle] = useState<Tramo | null>(null);
 
   const cargar = useCallback(
@@ -84,7 +87,6 @@ export function HorasTrabajadasClient({ initial }: { initial: ReporteHorasRespon
 
   const opciones: Opcion[] = useMemo(
     () => [
-      { id: PROMEDIO_ID, label: 'Promedio de todos los colaboradores', sub: `${base.length} colaboradores con marcaciones` },
       ...[...data.colaboradores]
         .sort((a, b) => `${a.apellido} ${a.nombre}`.localeCompare(`${b.apellido} ${b.nombre}`, 'es'))
         .map((c) => ({
@@ -93,12 +95,18 @@ export function HorasTrabajadasClient({ initial }: { initial: ReporteHorasRespon
           sub: [c.cedula, c.area_nombre ?? 'Sin área', c.activo ? null : 'Inactivo'].filter(Boolean).join(' · '),
         })),
     ],
-    [data.colaboradores, base.length],
+    [data.colaboradores],
   );
 
-  const colaborador = seleccion === PROMEDIO_ID ? null : data.colaboradores.find((c) => c.id === seleccion) ?? null;
-  // Si cambia el período y el colaborador ya no figura, se vuelve al promedio.
+  const colaborador = seleccion === null ? null : data.colaboradores.find((c) => c.id === seleccion) ?? null;
+  // Si cambia el período y el colaborador ya no figura, se vuelve a la vista elegida por chip.
   const esPromedio = colaborador === null;
+  const esTop = esPromedio && vista === 'top';
+
+  const elegirVista = (v: Vista) => {
+    setVista(v);
+    setSeleccion(null);
+  };
 
   const promMes = useMemo(() => promedioSerie(base, 'mes', data.tramos_mes.length), [base, data.tramos_mes.length]);
   const promSemana = useMemo(
@@ -119,7 +127,19 @@ export function HorasTrabajadasClient({ initial }: { initial: ReporteHorasRespon
   const promMensual = promedioPorTramo(data.tramos_mes, serieMes.map((c) => c.horas));
 
   const serieLabel = colaborador ? `${colaborador.apellido}, ${colaborador.nombre}` : 'Promedio por colaborador';
-  const valorOpcion = opciones.find((o) => o.id === (colaborador ? colaborador.id : PROMEDIO_ID)) ?? opciones[0];
+  const valorOpcion = colaborador ? opciones.find((o) => o.id === colaborador.id) ?? null : null;
+
+  const ranking = useMemo(
+    () =>
+      [...base]
+        .sort((a, b) => b.total_horas - a.total_horas)
+        .slice(0, TOP_N)
+        .map((c) => ({
+          c,
+          semanal: promedioPorTramo(data.tramos_semana, c.semana.map((x) => x.horas)),
+        })),
+    [base, data.tramos_semana],
+  );
 
   const etiquetaMes = (t: Tramo) => {
     const m = Number(t.key.slice(5, 7)) - 1;
@@ -129,34 +149,51 @@ export function HorasTrabajadasClient({ initial }: { initial: ReporteHorasRespon
 
   return (
     <Box>
-      {/* Controles: colaborador + período, en una fila */}
+      {/* Controles: vistas (chips) + colaborador + período, en una fila */}
       <Box sx={{ display: 'flex', gap: 2, flexWrap: 'wrap', alignItems: 'center', mb: 2 }}>
+        <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
+          {([
+            ['promedio', 'Promedio de horas trabajadas'],
+            ['top', 'Top trabajadores por hora'],
+          ] as [Vista, string][]).map(([v, label]) => {
+            const activa = esPromedio && vista === v;
+            return (
+              <Chip
+                key={v}
+                label={label}
+                onClick={() => elegirVista(v)}
+                color={activa ? 'primary' : 'default'}
+                variant={activa ? 'filled' : 'outlined'}
+                sx={{ cursor: 'pointer' }}
+              />
+            );
+          })}
+        </Box>
         <Autocomplete
           size="small"
           sx={{ minWidth: 300, flex: { xs: '1 1 100%', sm: '0 1 380px' } }}
           options={opciones}
           value={valorOpcion}
-          disableClearable
           isOptionEqualToValue={(o, v) => o.id === v.id}
           getOptionLabel={(o) => o.label}
           filterOptions={(opts, { inputValue }) => {
             const q = normalizar(inputValue.trim());
             if (!q) return opts;
-            return opts.filter((o) => o.id === PROMEDIO_ID || normalizar(`${o.label} ${o.sub ?? ''}`).includes(q));
+            return opts.filter((o) => normalizar(`${o.label} ${o.sub ?? ''}`).includes(q));
           }}
-          onChange={(_, o) => setSeleccion(o.id)}
+          onChange={(_, o) => setSeleccion(o ? o.id : null)}
           renderOption={(props, o) => {
             const { key, ...rest } = props as typeof props & { key: string };
             return (
               <li key={key} {...rest}>
                 <Box>
-                  <Typography variant="body2" sx={{ fontWeight: o.id === PROMEDIO_ID ? 600 : 400 }}>{o.label}</Typography>
+                  <Typography variant="body2" sx={{ fontWeight: 400 }}>{o.label}</Typography>
                   {o.sub && <Typography variant="caption" color="text.secondary">{o.sub}</Typography>}
                 </Box>
               </li>
             );
           }}
-          renderInput={(params) => <TextField {...params} label="Colaborador" />}
+          renderInput={(params) => <TextField {...params} label="Colaborador" placeholder="Buscar colaborador" />}
         />
         <ToggleButtonGroup
           exclusive
@@ -202,43 +239,54 @@ export function HorasTrabajadasClient({ initial }: { initial: ReporteHorasRespon
         )}
       </Box>
 
-      {/* Gráficos */}
-      <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-        <HorasBarChart
-          titulo="Horas por semana"
-          subtitulo={esPromedio ? 'Promedio por colaborador, lunes a domingo' : 'Lunes a domingo'}
-          tramos={data.tramos_semana}
-          valores={serieSemana}
-          referencia={colaborador ? promSemana : null}
-          serieLabel={serieLabel}
-          etiquetaEje={etiquetaSemana}
-          onBarClick={colaborador ? (i) => setDetalle(data.tramos_semana[i]) : undefined}
+      {esTop ? (
+        <TopTrabajadores
+          ranking={ranking}
+          totalBase={base.length}
+          onSelect={(id) => setSeleccion(id)}
         />
-        <HorasBarChart
-          titulo="Horas por mes"
-          subtitulo={esPromedio ? 'Promedio por colaborador' : undefined}
-          tramos={data.tramos_mes}
-          valores={serieMes}
-          referencia={colaborador ? promMes : null}
-          serieLabel={serieLabel}
-          etiquetarValores
-          etiquetaEje={etiquetaMes}
-          onBarClick={
-            colaborador
-              ? (i) => {
-                  const t = data.tramos_mes[i];
-                  // El detalle admite hasta 31 días: un mes entra completo.
-                  setDetalle(t);
-                }
-              : undefined
-          }
-        />
-      </Box>
+      ) : (
+        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+          <HorasBarChart
+            titulo="Horas por semana"
+            subtitulo={esPromedio ? 'Promedio por colaborador, lunes a domingo' : 'Lunes a domingo'}
+            tramos={data.tramos_semana}
+            valores={serieSemana}
+            referencia={colaborador ? promSemana : null}
+            serieLabel={serieLabel}
+            etiquetaEje={etiquetaSemana}
+            onBarClick={colaborador ? (i) => setDetalle(data.tramos_semana[i]) : undefined}
+          />
+          <HorasBarChart
+            titulo="Horas por mes"
+            subtitulo={esPromedio ? 'Promedio por colaborador' : undefined}
+            tramos={data.tramos_mes}
+            valores={serieMes}
+            referencia={colaborador ? promMes : null}
+            serieLabel={serieLabel}
+            etiquetarValores
+            etiquetaEje={etiquetaMes}
+            onBarClick={
+              colaborador
+                ? (i) => {
+                    const t = data.tramos_mes[i];
+                    // El detalle admite hasta 31 días: un mes entra completo.
+                    setDetalle(t);
+                  }
+                : undefined
+            }
+          />
+        </Box>
+      )}
 
       <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1.5 }}>
         Horas calculadas solo con las marcaciones del reloj biométrico. El promedio considera a los colaboradores activos
         con al menos una marcación en el período. Las columnas claras son períodos en curso (parciales).
-        {colaborador ? ' Haga clic en una columna para ver el detalle diario.' : ' Seleccione un colaborador para ver sus horas.'}
+        {colaborador
+          ? ' Haga clic en una columna para ver el detalle diario.'
+          : esTop
+            ? ' Haga clic en un colaborador del ranking para ver sus horas.'
+            : ' Seleccione un colaborador para ver sus horas.'}
       </Typography>
 
       <DetalleHorasDialog
@@ -260,6 +308,96 @@ function Indicador({ label, valor, nota, alerta }: { label: string; valor: strin
         {valor}
       </Typography>
       {nota && <Typography variant="caption" color="text.secondary">{nota}</Typography>}
+    </Paper>
+  );
+}
+
+interface FilaRanking {
+  c: FilaColaborador;
+  semanal: number | null;
+}
+
+function TopTrabajadores({
+  ranking,
+  totalBase,
+  onSelect,
+}: {
+  ranking: FilaRanking[];
+  totalBase: number;
+  onSelect: (id: string) => void;
+}) {
+  const max = ranking[0]?.c.total_horas ?? 0;
+  return (
+    <Paper variant="outlined" sx={{ p: 2 }}>
+      <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
+        Top trabajadores por hora
+      </Typography>
+      <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1.5 }}>
+        Los {Math.min(TOP_N, totalBase)} colaboradores con más horas trabajadas en el período, de {totalBase} con marcaciones
+      </Typography>
+      {ranking.length === 0 ? (
+        <Typography variant="body2" color="text.secondary">Sin marcaciones en el período.</Typography>
+      ) : (
+        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
+          {ranking.map(({ c, semanal }, i) => (
+            <Box
+              key={c.id}
+              role="button"
+              tabIndex={0}
+              onClick={() => onSelect(c.id)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  onSelect(c.id);
+                }
+              }}
+              sx={{
+                display: 'grid',
+                gridTemplateColumns: { xs: '24px 1fr 72px', sm: '28px minmax(160px, 260px) 1fr 80px 110px' },
+                alignItems: 'center',
+                gap: 1.5,
+                px: 1,
+                py: 0.75,
+                borderRadius: 1,
+                cursor: 'pointer',
+                '&:hover, &:focus-visible': { bgcolor: 'action.hover', outline: 'none' },
+              }}
+            >
+              <Typography variant="body2" color="text.secondary" sx={{ fontWeight: 600, textAlign: 'right' }}>
+                {i + 1}
+              </Typography>
+              <Box sx={{ minWidth: 0 }}>
+                <Typography variant="body2" noWrap sx={{ fontWeight: 500 }}>
+                  {c.apellido}, {c.nombre}
+                </Typography>
+                <Typography variant="caption" color="text.secondary" noWrap sx={{ display: 'block' }}>
+                  {c.area_nombre ?? 'Sin área'}
+                </Typography>
+              </Box>
+              <Box sx={{ display: { xs: 'none', sm: 'block' }, height: 10, bgcolor: 'action.hover', borderRadius: 1 }}>
+                <Box
+                  sx={{
+                    height: '100%',
+                    width: `${max > 0 ? (c.total_horas / max) * 100 : 0}%`,
+                    bgcolor: 'primary.main',
+                    borderRadius: 1,
+                  }}
+                />
+              </Box>
+              <Typography variant="body2" sx={{ fontWeight: 600, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
+                {formatHoras(c.total_horas)} h
+              </Typography>
+              <Typography
+                variant="caption"
+                color="text.secondary"
+                sx={{ display: { xs: 'none', sm: 'block' }, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}
+              >
+                {semanal === null ? '—' : `${formatHoras(semanal)} h/semana`}
+              </Typography>
+            </Box>
+          ))}
+        </Box>
+      )}
     </Paper>
   );
 }
